@@ -1,0 +1,10 @@
+@import "tailwindcss";
+
+/* Dark mode follows the `dark` class on <html> (set by the theme switch / the inline script in
+   layout.tsx), so the user can override the OS setting. */
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme inline {
+  --font-sans: var(--font-geist-sans);
+  --font-mono: var(--font-geist-mono);
+}
