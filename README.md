@@ -40,6 +40,9 @@ Each project uses a numbered slot, `PROJECT1_*` to `PROJECT5_*`. A slot with no 
 | `PROJECTn_VERCEL_TOKEN` | Vercel access token ([create one](https://vercel.com/account/settings/tokens)) |
 | `PROJECTn_VERCEL_TEAM_ID` | `team_...`. Leave blank for a personal (Hobby) account |
 | `PROJECTn_VERCEL_PROJECT` | Project name or id (`prj_...`). The id is slightly faster |
+| `PROJECTn_BACKEND_URL` | Optional backend to health-check (GET `<url>/health`), e.g. a Medusa server. `_BACKEND_LABEL` names it, `_BACKEND_HEALTH_PATH` changes the path |
+| `PROJECTn_R2_*` | Optional Cloudflare R2 bucket: `_ENDPOINT`, `_BUCKET`, `_ACCESS_KEY_ID`, `_SECRET_ACCESS_KEY`, `_PUBLIC_URL`. Shows file count, size, last upload and whether files load publicly. Use a read-only R2 token |
+| `HOSTINGER_API_TOKEN` | Optional, account-wide. Adds the **Domains & hosting** tab: plans and next bill, every domain with expiry and renewal price, websites |
 
 ### GitHub token permissions
 
@@ -51,7 +54,7 @@ Use a **fine-grained personal access token**:
 ## Finding your way around
 
 - **Search** (press `/` or Ctrl+K): matches project names, folders, repo names, Supabase refs and Vercel projects. `Esc` clears it.
-- **Folder tabs:** All, one tab per `PROJECTn_GROUP`, and **Needs attention** (projects with issues or warnings). On the All tab each folder can be collapsed.
+- **Folder tabs:** All, one tab per `PROJECTn_GROUP`, **Needs attention** (projects with issues or warnings) and, with a Hostinger token, **Domains & hosting** (expired or soon-expiring domains are flagged). On the All tab each folder can be collapsed.
 - **Cards / List:** Cards shows everything (masonry, so short cards leave no gaps). List shows one row per project with a GitHub / Supabase / Vercel summary; click a row to expand it. A search that matches a single project opens it.
 - The browser tab title shows the number of projects with issues, e.g. `(1) Pulse`, so a pinned tab tells you when something breaks.
 - The chosen tab, view and collapsed folders are remembered in this browser.
@@ -107,6 +110,26 @@ The script reports:
 
 It uses local refs only. Run `git fetch` first for up-to-date ahead/behind counts. `node_modules` and similar folders are skipped.
 
+## Repo downloads
+
+Each repo has a **ZIP** button (and each branch ahead of the default branch a download icon). Pulse fetches the ZIP from GitHub with that project's token and streams it to you, so you don't need to be signed in to that GitHub account. The token never reaches the browser.
+
+To protect client source code, the download route (`app/api/github/download/route.ts`):
+
+- only serves repos listed in `.env.local` for that project, and validates the branch name;
+- only answers requests to `localhost` / `127.0.0.1` (so other devices and DNS-rebinding tricks can't use it);
+- refuses requests started by another website (`Sec-Fetch-Site` must be same-origin or a typed URL);
+- is **off when deployed** (`NODE_ENV=production`) unless `PULSE_ALLOW_DOWNLOADS=true`. Only set that once a login protects Pulse.
+
+## Security
+
+- **Tokens stay on the server.** They're read only inside server code (`import "server-only"`); the page HTML and browser bundle contain none of them.
+- **Local only.** `npm run dev` binds to `127.0.0.1`, so Pulse isn't reachable from other devices on your Wi-Fi.
+- **Security headers** (`next.config.ts`): no framing by other sites (protects the Redeploy/Restart buttons from click-jacking), no referrer leaks, `nosniff`, a restrictive permissions policy.
+- **Actions are checked server-side.** Redeploy/Restart/download only send a project number; the server looks up what that project is allowed to touch. Server Actions also reject cross-site requests by default.
+- **Least privilege.** Prefer read-only, repo-scoped tokens; the only write actions are the Redeploy/Restart buttons.
+- **Before deploying:** add a login. Passwords (if any) must be stored hashed (bcrypt/argon2) — or use GitHub sign-in with an allowlist so there's no password to store. API tokens can't be hashed (Pulse needs to send them), so keep them in the host's encrypted environment variables, never in the repo.
+
 ## Project layout
 
 ```
@@ -114,11 +137,12 @@ app/page.tsx              Header, folders of project cards, footer timing
 app/actions.ts            "Refresh now" and "Redeploy" server actions
 components/ProjectCard.tsx  Starts all 3 fetches; Suspense per section; card status
 components/pulse.tsx      Client: search, folder tabs, cards/list view, tab-title alerts
-components/summary.tsx    One-line GitHub / Supabase / Vercel summaries for the list view
+components/summary.tsx    One-line GitHub / Supabase / Vercel / backend / R2 summaries for the list view
+components/domains.tsx    Client: Hostinger plans, domains and websites panel
 components/sections.tsx   GitHub / Supabase / Vercel detail sections
 components/client.tsx     Client bits: time-ago, theme, refresh/redeploy buttons, load timer
 lib/config.ts             Reads PROJECTn_* env vars (server-only)
-lib/github.ts, supabase.ts, vercel.ts   Cached server-side fetchers
+lib/github.ts, supabase.ts, vercel.ts, backend.ts, r2.ts, hostinger.ts   Cached server-side fetchers
 lib/prometheus.ts         Tiny Prometheus text-format parser
 scripts/check-local.js    Local git repo checker
 ```

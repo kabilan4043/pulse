@@ -6,7 +6,7 @@ import type { Tone } from "./ui";
 /** Browser-safe project info (mirrors ProjectMeta in lib/config.ts, which is server-only). */
 export type Meta = { n: number; name: string; group: string | null; keywords: string[] };
 export type View = "cards" | "list";
-/** "all", "attention", or "group:<name>". */
+/** "all", "attention", "domains", or "group:<name>". */
 export type Tab = string;
 
 export const OTHER_GROUP = "Other";
@@ -18,7 +18,8 @@ type State = {
   tab: Tab;
   view: View;
   collapsed: string[];
-  statuses: Record<number, Tone>;
+  /** Keyed by project number, or "hostinger" for the domains panel. */
+  statuses: Record<string, Tone>;
 };
 
 const STORAGE_KEY = "pulse:ui";
@@ -58,7 +59,7 @@ function subscribe(cb: () => void) {
 }
 
 /** Server and hydration render use the defaults; the saved tab/view applies right after. */
-function useUi(): State {
+export function useUi(): State {
   return useSyncExternalStore(subscribe, getState, () => serverState);
 }
 
@@ -66,6 +67,7 @@ const needsAttention = (t: Tone | undefined) => t === "bad" || t === "warn";
 
 function matches(m: Meta, s: State, ignoreTab = false): boolean {
   if (!ignoreTab) {
+    if (s.tab === "domains") return false;
     if (s.tab === "attention" && !needsAttention(s.statuses[m.n])) return false;
     if (s.tab.startsWith("group:") && groupOf(m) !== s.tab.slice(6)) return false;
   }
@@ -77,12 +79,15 @@ function matches(m: Meta, s: State, ignoreTab = false): boolean {
 
 // ---------- context with the project list ----------
 const ProjectsCtx = createContext<Meta[]>([]);
+const DomainsCtx = createContext(false);
 
-export function PulseProvider({ projects, children }: { projects: Meta[]; children: ReactNode }) {
+export function PulseProvider({ projects, domains, children }: { projects: Meta[]; domains: boolean; children: ReactNode }) {
   return (
     <ProjectsCtx.Provider value={projects}>
+      <DomainsCtx.Provider value={domains}>
       {children}
       <TitleSync />
+      </DomainsCtx.Provider>
     </ProjectsCtx.Provider>
   );
 }
@@ -92,13 +97,13 @@ function useVisible(): Set<number> {
   const s = useUi();
   return useMemo(() => {
     // A saved tab whose folder no longer exists falls back to "All".
-    const tabOk = s.tab === "all" || s.tab === "attention" || projects.some((m) => `group:${groupOf(m)}` === s.tab);
+    const tabOk = s.tab === "all" || s.tab === "attention" || s.tab === "domains" || projects.some((m) => `group:${groupOf(m)}` === s.tab);
     const eff = tabOk ? s : { ...s, tab: "all" };
     return new Set(projects.filter((m) => matches(m, eff)).map((m) => m.n));
   }, [projects, s]);
 }
 
-/** "(2) Pulse" in the browser tab when projects have issues, so a pinned tab shows trouble. */
+/** "(2) Pulse" in the browser tab when projects (or domains) have issues, so a pinned tab shows trouble. */
 function TitleSync() {
   const { statuses } = useUi();
   const bad = Object.values(statuses).filter((t) => t === "bad").length;
@@ -109,8 +114,16 @@ function TitleSync() {
   return null;
 }
 
+/** Open/closed state for a collapsible block, remembered in this browser with the folders. */
+export function useCollapsed(key: string): [boolean, () => void] {
+  const { collapsed } = useUi();
+  const closed = collapsed.includes(key);
+  const toggle = () => setState({ collapsed: closed ? getState().collapsed.filter((k) => k !== key) : [...getState().collapsed, key] });
+  return [closed, toggle];
+}
+
 /** Rendered by each card's status badge so the toolbar and tab title know the project's state. */
-export function ReportStatus({ n, tone }: { n: number; tone: Tone }) {
+export function ReportStatus({ n, tone }: { n: number | string; tone: Tone }) {
   useEffect(() => {
     if (getState().statuses[n] !== tone) setState({ statuses: { ...getState().statuses, [n]: tone } });
   }, [n, tone]);
@@ -120,6 +133,7 @@ export function ReportStatus({ n, tone }: { n: number; tone: Tone }) {
 // ---------- toolbar: search, folder tabs, view switch ----------
 export function Toolbar() {
   const projects = useContext(ProjectsCtx);
+  const hasDomains = useContext(DomainsCtx);
   const s = useUi();
   const input = useRef<HTMLInputElement>(null);
   const visible = useVisible();
@@ -142,12 +156,15 @@ export function Toolbar() {
   const groups = useMemo(() => [...new Set(projects.map(groupOf))], [projects]);
   const count = (tab: Tab) => projects.filter((m) => matches(m, { ...s, tab })).length;
   const attention = projects.filter((m) => needsAttention(s.statuses[m.n])).length;
-  const activeTab = s.tab === "all" || s.tab === "attention" || groups.some((g) => `group:${g}` === s.tab) ? s.tab : "all";
+  const activeTab =
+    s.tab === "all" || s.tab === "attention" || (s.tab === "domains" && hasDomains) || groups.some((g) => `group:${g}` === s.tab) ? s.tab : "all";
+  const domainTone = s.statuses.hostinger;
 
   const tabs: { id: Tab; label: string; n: number; alert?: boolean }[] = [
     { id: "all", label: "All", n: count("all") },
     ...(groups.length > 1 || groups[0] !== OTHER_GROUP ? groups.map((g) => ({ id: `group:${g}`, label: g, n: count(`group:${g}`) })) : []),
     { id: "attention", label: "Needs attention", n: count("attention"), alert: attention > 0 },
+    ...(hasDomains ? [{ id: "domains", label: "Domains & hosting", n: -1, alert: domainTone === "bad" || domainTone === "warn" }] : []),
   ];
 
   return (
@@ -212,13 +229,14 @@ export function Toolbar() {
               }`}
             >
               {t.id.startsWith("group:") && <FolderIcon />}
+              {t.id === "domains" && <GlobeIcon />}
               {t.alert && <span className="h-1.5 w-1.5 rounded-full bg-red-500" aria-hidden />}
               {t.label}
-              <span className={`tabular-nums text-xs ${active ? "opacity-70" : "text-zinc-400 dark:text-zinc-500"}`}>{t.n}</span>
+              {t.n >= 0 && <span className={`tabular-nums text-xs ${active ? "opacity-70" : "text-zinc-400 dark:text-zinc-500"}`}>{t.n}</span>}
             </button>
           );
         })}
-        {s.query && (
+        {s.query && s.tab !== "domains" && (
           <span className="ml-auto shrink-0 self-center pl-3 text-xs text-zinc-500 dark:text-zinc-400" aria-live="polite">
             {visible.size} match{visible.size === 1 ? "" : "es"}
           </span>
@@ -232,6 +250,15 @@ function FolderIcon() {
   return (
     <svg viewBox="0 0 24 24" className="h-3.5 w-3.5 opacity-70" fill="none" stroke="currentColor" strokeWidth={2} aria-hidden>
       <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+function GlobeIcon() {
+  return (
+    <svg viewBox="0 0 24 24" className="h-3.5 w-3.5 opacity-70" fill="none" stroke="currentColor" strokeWidth={2} aria-hidden>
+      <circle cx="12" cy="12" r="9" />
+      <path d="M3 12h18M12 3c2.5 2.7 3.8 5.7 3.8 9s-1.3 6.3-3.8 9c-2.5-2.7-3.8-5.7-3.8-9S9.5 5.7 12 3Z" strokeLinejoin="round" />
     </svg>
   );
 }
@@ -329,7 +356,7 @@ export function NoMatches() {
   const projects = useContext(ProjectsCtx);
   const s = useUi();
   const visible = useVisible();
-  if (visible.size > 0 || projects.length === 0) return null;
+  if (visible.size > 0 || projects.length === 0 || s.tab === "domains") return null;
   return (
     <div className="rounded-2xl border border-dashed border-zinc-300 p-10 text-center text-sm text-zinc-500 dark:border-zinc-700 dark:text-zinc-400">
       {s.tab === "attention" && !s.query ? (
@@ -354,6 +381,7 @@ export function NoMatches() {
  */
 export function ProjectShell({
   n,
+  sections = 3,
   head,
   status,
   summary,
@@ -361,6 +389,8 @@ export function ProjectShell({
   footer,
 }: {
   n: number;
+  /** How many provider sections the body has (3 to 5: GitHub, Supabase, Vercel, plus backend / R2). */
+  sections?: number;
   head: ReactNode;
   status: ReactNode;
   summary: ReactNode;
@@ -400,7 +430,7 @@ export function ProjectShell({
         className="grid cursor-pointer grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-2.5 px-4 py-3 transition-colors hover:bg-zinc-50/80 lg:grid-cols-[minmax(0,15rem)_minmax(0,1fr)_auto] dark:hover:bg-zinc-800/30"
       >
         {head}
-        <div className="col-span-2 row-start-2 grid grid-cols-1 gap-2.5 sm:grid-cols-3 lg:col-span-1 lg:row-start-auto">{summary}</div>
+        <div className="col-span-2 row-start-2 grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:col-span-1 lg:row-start-auto xl:grid-cols-5">{summary}</div>
         <div className="col-start-2 row-start-1 flex items-center gap-2 lg:col-start-3">
           {status}
           <button
@@ -417,10 +447,25 @@ export function ProjectShell({
         </div>
       </div>
       <div hidden={!expanded}>
-        {/* Expanded: the three provider sections side by side on wide screens. */}
-        <div className="lg:grid lg:grid-cols-3 lg:divide-x lg:divide-zinc-100 dark:lg:divide-zinc-800/80">{body}</div>
+        {/* Expanded: the provider sections side by side on wide screens. */}
+        <div
+          className={`lg:grid lg:divide-x lg:divide-zinc-100 dark:lg:divide-zinc-800/80 ${sections === 4 ? "lg:grid-cols-2 xl:grid-cols-4" : "lg:grid-cols-3"}`}
+        >
+          {body}
+        </div>
         <footer className={foot}>{footer}</footer>
       </div>
     </article>
+  );
+}
+
+/** Shows the Domains & hosting panel on the All and Domains tabs. */
+export function DomainsArea({ children }: { children: ReactNode }) {
+  const s = useUi();
+  const show = s.tab === "all" || s.tab === "domains";
+  return (
+    <div hidden={!show} className={s.tab === "domains" ? "" : "mt-10"}>
+      {children}
+    </div>
   );
 }

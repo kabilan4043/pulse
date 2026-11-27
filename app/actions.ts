@@ -1,8 +1,77 @@
 "use server";
 
 import { updateTag } from "next/cache";
-import { getProject } from "@/lib/config";
+import { getHostingerToken, getProject } from "@/lib/config";
 import { CACHE_TAG, errorMessage, getJson } from "@/lib/http";
+import { appBase, type RawBuild } from "@/lib/hostinger";
+
+export type AppActionResult = { ok: true; message: string } | { ok: false; error: string };
+
+/**
+ * Hostinger Node.js app actions for a project's BACKEND_URL:
+ * - "redeploy": start a new build from the same Git repo/branch and settings as the latest Git
+ *   build (pulls the branch's current head), like Hostinger's own Redeploy.
+ * - "restart": restart the running Node.js process without rebuilding.
+ * The browser only sends the slot number; the app is looked up on the server from config.
+ */
+export async function hostingerAppAction(n: number, action: "redeploy" | "restart"): Promise<AppActionResult> {
+  try {
+    if (!Number.isInteger(n) || (action !== "redeploy" && action !== "restart")) throw new Error("Invalid request");
+    const backend = getProject(n)?.backend;
+    const token = getHostingerToken();
+    if (!backend || !token) throw new Error("This project has no Hostinger backend configured");
+    const host = new URL(backend.url).host;
+    const headers = { Authorization: `Bearer ${token}`, Accept: "application/json" };
+
+    // Fresh (uncached) lookup of the website that serves the backend.
+    type Site = { domain: string; website_type: string; username: string };
+    const sites: Site[] = [];
+    for (let page = 1; page <= 10; page++) {
+      const r = await getJson<{ data: Site[]; meta?: { per_page: number; total: number } }>(
+        `https://developers.hostinger.com/api/hosting/v1/websites?per_page=100&page=${page}`,
+        { headers },
+      );
+      sites.push(...r.data);
+      if (!r.meta || page * r.meta.per_page >= r.meta.total || r.data.length === 0) break;
+    }
+    const site = sites.find((w) => w.domain === host && w.website_type === "nodejs");
+    if (!site) throw new Error(`${host} isn't a Node.js app in this Hostinger account`);
+    const base = appBase(site.username, site.domain);
+
+    if (action === "restart") {
+      await getJson(`${base}/nodejs/server/restart`, { method: "POST", headers });
+      updateTag(CACHE_TAG);
+      return { ok: true, message: "Restart requested" };
+    }
+
+    const { data: builds } = await getJson<{ data: RawBuild[] }>(`${base}/nodejs/builds?per_page=5`, { headers });
+    if (builds.some((b) => b.state === "pending" || b.state === "running")) throw new Error("A build is already running");
+    const last = builds.find((b) => b.options?.source_type === "git" && b.options.source_options?.installation_uuid);
+    const o = last?.options;
+    const so = o?.source_options;
+    if (!o || !so) throw new Error("No previous Git build to copy settings from; deploy once from hPanel first");
+
+    const started = await getJson<{ uuid: string; state: string }>(`${base}/nodejs/builds`, {
+      method: "POST",
+      headers: { ...headers, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        node_version: o.node_version,
+        app_type: o.app_type,
+        root_directory: o.root_directory,
+        output_directory: o.output_directory,
+        build_script: o.build_script,
+        entry_file: o.entry_file ?? null,
+        package_manager: o.package_manager ?? null,
+        source_type: "git",
+        source_options: { owner: so.owner, repository: so.repository, branch: so.branch, installation_uuid: so.installation_uuid },
+      }),
+    });
+    updateTag(CACHE_TAG);
+    return { ok: true, message: `Build ${started.state} from ${so.owner}/${so.repository} (${so.branch})` };
+  } catch (e) {
+    return { ok: false, error: errorMessage(e) };
+  }
+}
 
 /** "Refresh now": expire every cached provider response so the re-render fetches fresh data. */
 export async function refreshAll() {

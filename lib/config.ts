@@ -12,8 +12,14 @@ export type SupabaseConfig = {
   token?: string;
   /** Service role / secret key. Needed for the Prometheus metrics endpoint. */
   serviceKey?: string;
+  /** Optional plan override ("free", "pro", "team") for quota bars. */
+  plan?: string;
 };
 export type VercelConfig = { token: string; project: string; teamId?: string };
+/** Cloudflare R2 bucket, read through its S3-compatible API. */
+export type R2Config = { endpoint: string; bucket: string; accessKeyId: string; secretAccessKey: string; publicUrl?: string };
+/** A backend server checked over HTTP (e.g. Medusa on Hostinger). */
+export type BackendConfig = { url: string; label: string; healthPath: string };
 
 export type ProjectConfig = {
   /** 1-based slot number (PROJECT{n}_*) */
@@ -24,6 +30,8 @@ export type ProjectConfig = {
   github?: GithubConfig;
   supabase?: SupabaseConfig;
   vercel?: VercelConfig;
+  backend?: BackendConfig;
+  r2?: R2Config;
 };
 
 function env(n: number, key: string): string | undefined {
@@ -50,6 +58,28 @@ export function getProject(n: number): ProjectConfig | undefined {
   const sbToken = env(n, "SUPABASE_TOKEN");
   const sbKey = env(n, "SUPABASE_SERVICE_KEY");
 
+  // Backend base URL, e.g. https://api.example.com (a trailing slash or path is trimmed off).
+  let backend: BackendConfig | undefined;
+  const beUrl = env(n, "BACKEND_URL");
+  if (beUrl) {
+    try {
+      const u = new URL(/^https?:\/\//i.test(beUrl) ? beUrl : `https://${beUrl}`);
+      const path = env(n, "BACKEND_HEALTH_PATH") ?? "/health";
+      backend = { url: u.origin, label: env(n, "BACKEND_LABEL") ?? "Backend", healthPath: path.startsWith("/") ? path : `/${path}` };
+    } catch {
+      backend = undefined;
+    }
+  }
+
+  const r2Endpoint = env(n, "R2_ENDPOINT")?.replace(/\/+$/, "");
+  const r2Bucket = env(n, "R2_BUCKET");
+  const r2Key = env(n, "R2_ACCESS_KEY_ID");
+  const r2Secret = env(n, "R2_SECRET_ACCESS_KEY");
+  const r2 =
+    r2Endpoint && r2Bucket && r2Key && r2Secret
+      ? { endpoint: r2Endpoint, bucket: r2Bucket, accessKeyId: r2Key, secretAccessKey: r2Secret, publicUrl: env(n, "R2_PUBLIC_URL")?.replace(/\/+$/, "") }
+      : undefined;
+
   const vcToken = env(n, "VERCEL_TOKEN");
   const vcProject = env(n, "VERCEL_PROJECT");
 
@@ -58,8 +88,10 @@ export function getProject(n: number): ProjectConfig | undefined {
     name,
     group: env(n, "GROUP"),
     github: ghToken && ghRepos.length ? { token: ghToken, repos: [...new Set(ghRepos)] } : undefined,
-    supabase: sbRef && (sbToken || sbKey) ? { ref: sbRef, token: sbToken, serviceKey: sbKey } : undefined,
+    supabase: sbRef && (sbToken || sbKey) ? { ref: sbRef, token: sbToken, serviceKey: sbKey, plan: env(n, "SUPABASE_PLAN") } : undefined,
     vercel: vcToken && vcProject ? { token: vcToken, project: vcProject, teamId: env(n, "VERCEL_TEAM_ID") } : undefined,
+    backend,
+    r2,
   };
 }
 
@@ -87,8 +119,23 @@ export function listProjects(): ProjectMeta[] {
   for (let n = 1; n <= MAX_PROJECTS; n++) {
     const p = getProject(n);
     if (!p) continue;
-    const keywords = [...(p.github?.repos ?? []), p.supabase?.ref, p.vercel?.project].filter((k): k is string => !!k);
+    const keywords = [...(p.github?.repos ?? []), p.supabase?.ref, p.vercel?.project, p.backend && new URL(p.backend.url).host, p.backend?.label, p.r2?.bucket, p.r2 && "r2 cloudflare"].filter(
+      (k): k is string => !!k,
+    );
     out.push({ n: p.n, name: p.name, group: p.group ?? null, keywords });
   }
   return out;
+}
+
+// ---------- account-wide providers ----------
+
+/** Hostinger API token (hPanel → Profile → API). One per account, not per project. */
+export function getHostingerToken(): string | undefined {
+  const v = process.env.HOSTINGER_API_TOKEN?.trim();
+  return v ? v : undefined;
+}
+
+/** Cache-key hash for the Hostinger token, like configVersion(). */
+export function hostingerVersion(): string {
+  return createHash("sha256").update(getHostingerToken() ?? "").digest("hex").slice(0, 12);
 }

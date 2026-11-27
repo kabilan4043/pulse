@@ -34,7 +34,7 @@ export function Pill({ tone, children, title }: { tone: Tone; children: ReactNod
 }
 
 // ---------- provider logos ----------
-export type Provider = "github" | "supabase" | "vercel";
+export type Provider = "github" | "supabase" | "vercel" | "backend" | "hostinger" | "r2";
 
 /**
  * Brand marks. GitHub and Vercel are monochrome by design, so they follow the text colour
@@ -56,6 +56,29 @@ export function ProviderIcon({ provider, className = "h-4 w-4" }: { provider: Pr
         <path d="M45.32 2.07c2.86-3.6 8.66-1.63 8.72 2.97l.44 67.25H9.83c-8.19 0-12.76-9.46-7.67-15.87L45.32 2.07Z" fill="#3ECF8E" />
       </svg>
     );
+  if (provider === "backend")
+    return (
+      <svg viewBox="0 0 24 24" className={`${className} text-zinc-700 dark:text-zinc-300`} fill="none" stroke="currentColor" strokeWidth={2} role="img" aria-label="Backend">
+        <rect x="3" y="4" width="18" height="7" rx="2" />
+        <rect x="3" y="13" width="18" height="7" rx="2" />
+        <path d="M7 7.5h.01M7 16.5h.01" strokeLinecap="round" strokeWidth={3} />
+      </svg>
+    );
+  if (provider === "r2")
+    return (
+      // Cloudflare-orange cloud.
+      <svg viewBox="0 0 24 24" className={className} role="img" aria-label="Cloudflare R2">
+        <path d="M17.5 19H7a5 5 0 0 1-.6-9.96A6.5 6.5 0 0 1 18.9 9.6 4.75 4.75 0 0 1 17.5 19Z" fill="#F38020" />
+      </svg>
+    );
+  if (provider === "hostinger")
+    return (
+      // Hostinger's purple; a simple "H" mark rather than a copy of their logo.
+      <svg viewBox="0 0 24 24" className={className} role="img" aria-label="Hostinger">
+        <rect width="24" height="24" rx="6" fill="#673DE6" />
+        <path d="M7.5 6v12M16.5 6v12M7.5 12h9" stroke="#fff" strokeWidth={2.6} strokeLinecap="round" />
+      </svg>
+    );
   return (
     <svg viewBox="0 0 24 24" className={`${className} text-zinc-900 dark:text-white`} fill="currentColor" role="img" aria-label="Vercel">
       <path d="M24 22.525H0l12-21.05 12 21.05Z" />
@@ -63,23 +86,23 @@ export function ProviderIcon({ provider, className = "h-4 w-4" }: { provider: Pr
   );
 }
 
-const providerLabel: Record<Provider, string> = { github: "GitHub", supabase: "Supabase", vercel: "Vercel" };
+export const providerLabel: Record<Provider, string> = { github: "GitHub", supabase: "Supabase", vercel: "Vercel", backend: "Backend", hostinger: "Hostinger", r2: "Cloudflare R2" };
 
-function SectionTitle({ provider }: { provider: Provider }) {
+function SectionTitle({ provider, label }: { provider: Provider; label?: string }) {
   return (
     <h3 className="flex items-center gap-2 text-[13px] font-semibold text-zinc-800 dark:text-zinc-100">
       <ProviderIcon provider={provider} className="h-4 w-4 shrink-0" />
-      {providerLabel[provider]}
+      {label ?? providerLabel[provider]}
     </h3>
   );
 }
 
 /** Section frame used by GitHub / Supabase / Vercel blocks. */
-export function Section({ provider, right, meta, children }: { provider: Provider; right?: ReactNode; meta?: ReactNode; children: ReactNode }) {
+export function Section({ provider, label, right, meta, children }: { provider: Provider; label?: string; right?: ReactNode; meta?: ReactNode; children: ReactNode }) {
   return (
     <section className="border-t border-zinc-100 px-4 py-3.5 dark:border-zinc-800/80">
       <div className="mb-2.5 flex items-center justify-between gap-2">
-        <SectionTitle provider={provider} />
+        <SectionTitle provider={provider} label={label} />
         <div className="flex min-w-0 items-center gap-2 text-xs text-zinc-500 dark:text-zinc-400">
           {meta}
           {right}

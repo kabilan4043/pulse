@@ -1,12 +1,15 @@
+import { Suspense } from "react";
 import { LoadTimer, RefreshButton, ThemeToggle } from "@/components/client";
+import { HostingerPanel, HostingerSkeleton } from "@/components/HostingerPanel";
 import { ProjectCard } from "@/components/ProjectCard";
-import { FolderBlock, NoMatches, OTHER_GROUP, PulseProvider, Toolbar } from "@/components/pulse";
-import { listProjects } from "@/lib/config";
+import { DomainsArea, FolderBlock, NoMatches, OTHER_GROUP, PulseProvider, Toolbar } from "@/components/pulse";
+import { getHostingerToken, listProjects } from "@/lib/config";
 
 export default function Home() {
   // Only names, folders and search terms leave the server; tokens are read inside the cached
   // server-side fetchers in lib/*.ts.
   const projects = listProjects();
+  const hasHostinger = !!getHostingerToken();
 
   // Folders in the order they first appear in .env.local; projects without one go last.
   const folders = new Map<string, typeof projects>();
@@ -28,7 +31,7 @@ export default function Home() {
             Pulse
           </h1>
           <p className="mt-1 text-sm text-zinc-500 dark:text-zinc-400">
-            {projects.length} project{projects.length === 1 ? "" : "s"} · GitHub, Supabase &amp; Vercel · refreshes every 60s
+            {projects.length} project{projects.length === 1 ? "" : "s"} · GitHub, Supabase, Vercel{hasHostinger ? " & Hostinger" : ""} · refreshes every 60s
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -43,7 +46,7 @@ export default function Home() {
           <code className="font-mono">.env.local</code> and set <code className="font-mono">PROJECT1_NAME</code>.
         </div>
       ) : (
-        <PulseProvider projects={projects}>
+        <PulseProvider projects={projects} domains={hasHostinger}>
           <Toolbar />
           <main>
             {ordered.map(([group, members]) => (
@@ -54,6 +57,13 @@ export default function Home() {
               </FolderBlock>
             ))}
             <NoMatches />
+            {hasHostinger && (
+              <DomainsArea>
+                <Suspense fallback={<HostingerSkeleton />}>
+                  <HostingerPanel />
+                </Suspense>
+              </DomainsArea>
+            )}
           </main>
         </PulseProvider>
       )}

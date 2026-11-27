@@ -3,6 +3,9 @@ import type { GithubData } from "@/lib/github";
 import type { Result } from "@/lib/http";
 import type { SupabaseData } from "@/lib/supabase";
 import type { VercelData } from "@/lib/vercel";
+import type { BackendData } from "@/lib/backend";
+import type { R2Data } from "@/lib/r2";
+import { formatBytes } from "@/lib/format";
 import { TimeAgo } from "./client";
 import { deployLabel, deployTone, healthTone, healthWord, type RepoPromise } from "./sections";
 import { Dot, ProviderIcon, type Provider, type Tone } from "./ui";
@@ -111,6 +114,39 @@ export async function VercelSummary({ data }: { data: Promise<Result<VercelData>
       }
       detail={[d.branch, d.target].filter(Boolean).join(" · ") || r.data.projectName}
       title={d.commitMessage ?? undefined}
+    />
+  );
+}
+
+export async function BackendSummary({ data }: { data: Promise<Result<BackendData>> }) {
+  const r = await data;
+  if (r.status === "not_configured") return null;
+  if (r.status === "error") return errCell("backend", r.error);
+  const b = r.data;
+  return (
+    <Cell
+      provider="backend"
+      tone={b.state === "up" ? "ok" : b.state === "down" ? "bad" : "warn"}
+      main={`${b.label} ${b.state === "waking" ? "waking up" : b.state}`}
+      detail={`${b.responseMs} ms · ${b.host}`}
+      title={`${b.healthUrl} → ${b.httpStatus ?? "no response"} ${b.detail}`}
+    />
+  );
+}
+
+export async function R2Summary({ data }: { data: Promise<Result<R2Data>> }) {
+  const r = await data;
+  if (r.status === "not_configured") return null;
+  if (r.status === "error") return errCell("r2", r.error);
+  const d = r.data;
+  const pubBad = d.publicCheck && !d.publicCheck.ok;
+  return (
+    <Cell
+      provider="r2"
+      tone={pubBad ? "bad" : "ok"}
+      main={pubBad ? "Public URL failing" : `${d.objects.toLocaleString("en-US")}${d.capped ? "+" : ""} files`}
+      detail={`${formatBytes(d.bytes)} · ${d.bucket}`}
+      title={d.newest ? `Newest: ${d.newest.key}` : undefined}
     />
   );
 }

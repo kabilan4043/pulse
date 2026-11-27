@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, useSyncExternalStore, useTransition, type ReactNode } from "react";
-import { redeploy, refreshAll, type RedeployResult } from "@/app/actions";
+import { hostingerAppAction, redeploy, refreshAll, type AppActionResult, type RedeployResult } from "@/app/actions";
 import { timeAgo } from "@/lib/format";
 
 // ---------- shared "now" clock (ticks every 5s) ----------
@@ -309,6 +309,100 @@ export function RedeployButton({
       {result && !result.ok && (
         <span className="text-red-700 dark:text-red-400" role="alert">
           Redeploy failed: {result.error}
+        </span>
+      )}
+    </span>
+  );
+}
+
+// ---------- Hostinger Node.js app: Redeploy / Restart ----------
+/**
+ * Two confirm-first buttons for a backend hosted as a Hostinger Node.js app. "Redeploy" starts a
+ * new build from the same Git repo and branch; "Restart" restarts the running process.
+ */
+export function AppActionButtons({ n, busy, branchLabel }: { n: number; busy: boolean; branchLabel: string | null }) {
+  const [confirming, setConfirming] = useState<null | "redeploy" | "restart">(null);
+  const [pending, start] = useTransition();
+  const [running, setRunning] = useState<null | "redeploy" | "restart">(null);
+  const [result, setResult] = useState<AppActionResult | null>(null);
+
+  const btn = "rounded-md px-2 py-0.5 text-xs font-medium ring-1 ring-inset transition disabled:cursor-not-allowed disabled:opacity-50";
+  const plain = `${btn} inline-flex items-center gap-1 text-zinc-700 ring-zinc-200 hover:bg-zinc-50 dark:text-zinc-200 dark:ring-zinc-700 dark:hover:bg-zinc-800`;
+
+  if (pending) {
+    return (
+      <span className="inline-flex items-center gap-1.5 text-xs text-sky-700 dark:text-sky-400">
+        <svg viewBox="0 0 24 24" className="h-3 w-3 animate-spin" fill="none" stroke="currentColor" strokeWidth={2.5} aria-hidden>
+          <path d="M21 12a9 9 0 1 1-2.64-6.36" strokeLinecap="round" />
+        </svg>
+        {running === "restart" ? "Restarting…" : "Starting build…"}
+      </span>
+    );
+  }
+
+  if (confirming) {
+    return (
+      <span className="inline-flex flex-wrap items-center gap-1.5 text-xs">
+        <span className="text-zinc-600 dark:text-zinc-300">
+          {confirming === "redeploy" ? `Rebuild and redeploy${branchLabel ? ` from ${branchLabel}` : ""}?` : "Restart the server?"}
+        </span>
+        <button
+          type="button"
+          autoFocus
+          className={`${btn} bg-zinc-900 text-white ring-zinc-900 hover:bg-zinc-700 dark:bg-zinc-100 dark:text-zinc-900 dark:ring-zinc-100 dark:hover:bg-zinc-300`}
+          onClick={() => {
+            const action = confirming;
+            setConfirming(null);
+            setResult(null);
+            setRunning(action);
+            start(async () => {
+              setResult(await hostingerAppAction(n, action));
+            });
+          }}
+        >
+          Confirm
+        </button>
+        <button
+          type="button"
+          className={`${btn} text-zinc-600 ring-zinc-200 hover:bg-zinc-50 dark:text-zinc-300 dark:ring-zinc-700 dark:hover:bg-zinc-800`}
+          onClick={() => setConfirming(null)}
+        >
+          Cancel
+        </button>
+      </span>
+    );
+  }
+
+  return (
+    <span className="inline-flex flex-wrap items-center gap-2 text-xs">
+      <button
+        type="button"
+        disabled={busy}
+        title={busy ? "A build is already in progress" : "Pull the latest code from Git, rebuild and redeploy"}
+        onClick={() => setConfirming("redeploy")}
+        className={plain}
+      >
+        <svg viewBox="0 0 24 24" className="h-3 w-3" fill="none" stroke="currentColor" strokeWidth={2.5} aria-hidden>
+          <path d="M21 12a9 9 0 1 1-2.64-6.36" strokeLinecap="round" />
+          <path d="M21 3v6h-6" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+        Redeploy
+      </button>
+      <button type="button" disabled={busy} title="Restart the Node.js process without rebuilding" onClick={() => setConfirming("restart")} className={plain}>
+        <svg viewBox="0 0 24 24" className="h-3 w-3" fill="none" stroke="currentColor" strokeWidth={2.5} aria-hidden>
+          <path d="M12 3v9" strokeLinecap="round" />
+          <path d="M6.3 7.5a8 8 0 1 0 11.4 0" strokeLinecap="round" />
+        </svg>
+        Restart
+      </button>
+      {result?.ok && (
+        <span className="text-emerald-700 dark:text-emerald-400" role="status">
+          {result.message}
+        </span>
+      )}
+      {result && !result.ok && (
+        <span className="text-red-700 dark:text-red-400" role="alert">
+          Failed: {result.error}
         </span>
       )}
     </span>
