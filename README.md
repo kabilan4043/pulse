@@ -3,7 +3,7 @@
 Pulse is a small local dashboard that monitors up to 50 projects across **GitHub**, **Supabase** and **Vercel**.
 Next.js (App Router) + TypeScript + Tailwind. No database: everything is fetched live from the provider APIs on the server, and tokens never reach the browser.
 
-> **Local use only.** There is no login yet. Don't deploy this until authentication is added.
+> **Login:** run `npm run set-password` before deploying. Without a password, a deployed Pulse stays locked; locally it stays open on `127.0.0.1` only.
 
 ## Setup
 
@@ -110,16 +110,32 @@ The script reports:
 
 It uses local refs only. Run `git fetch` first for up-to-date ahead/behind counts. `node_modules` and similar folders are skipped.
 
+## Login
+
+```bash
+npm run set-password              # type a password (hidden), at least 12 characters
+npm run set-password -- --generate   # or create a strong random one, shown once
+```
+
+This writes `PULSE_PASSWORD_HASH` and `PULSE_SESSION_SECRET` to `.env.local` and prints both lines. Add them to your host's environment variables as **Secret**, then redeploy.
+
+- The password is stored only as an **scrypt hash** (slow, salted, one-way). The plain password is never saved.
+- Signing in sets a session cookie: signed (HMAC-SHA256), `HttpOnly`, `Secure` and `__Host-` when deployed, `SameSite=Lax`, valid 12 hours. The **Lock** button ends it.
+- Changing the password (or the session secret) logs out every session.
+- 5 wrong passwords from one address lock it for 15 minutes; 20 across all addresses lock logins for 15 minutes; each wrong try is slowed down. These counters live in server memory, so a strong password is still the main protection.
+- Checked in layers: `proxy.ts` redirects signed-out visitors, and the page, every server action (Refresh, Redeploy, Restart) and the download route verify the session again themselves (`lib/auth.ts`).
+- **Fails closed:** deployed without a password, every page shows the lock screen and every API call is refused.
+
 ## Repo downloads
 
-Each repo has a **ZIP** button (and each branch ahead of the default branch a download icon). Pulse fetches the ZIP from GitHub with that project's token and streams it to you, so you don't need to be signed in to that GitHub account. The token never reaches the browser.
+Each repo has a **Download** button (and each branch ahead of the default branch a download icon). Pulse fetches the ZIP from GitHub with that project's token and streams it to you, so you don't need to be signed in to that GitHub account. The token never reaches the browser.
 
 To protect client source code, the download route (`app/api/github/download/route.ts`):
 
 - only serves repos listed in `.env.local` for that project, and validates the branch name;
-- only answers requests to `localhost` / `127.0.0.1` (so other devices and DNS-rebinding tricks can't use it);
+- locally without a password, only answers requests to `localhost` / `127.0.0.1` (so other devices and DNS-rebinding tricks can't use it);
 - refuses requests started by another website (`Sec-Fetch-Site` must be same-origin or a typed URL);
-- is **off when deployed** (`NODE_ENV=production`) unless `PULSE_ALLOW_DOWNLOADS=true`. Only set that once a login protects Pulse.
+- requires a signed-in session whenever a password is set (always when deployed).
 
 ## Security
 
@@ -128,7 +144,7 @@ To protect client source code, the download route (`app/api/github/download/rout
 - **Security headers** (`next.config.ts`): no framing by other sites (protects the Redeploy/Restart buttons from click-jacking), no referrer leaks, `nosniff`, a restrictive permissions policy.
 - **Actions are checked server-side.** Redeploy/Restart/download only send a project number; the server looks up what that project is allowed to touch. Server Actions also reject cross-site requests by default.
 - **Least privilege.** Prefer read-only, repo-scoped tokens; the only write actions are the Redeploy/Restart buttons.
-- **Before deploying:** add a login. Passwords (if any) must be stored hashed (bcrypt/argon2) — or use GitHub sign-in with an allowlist so there's no password to store. API tokens can't be hashed (Pulse needs to send them), so keep them in the host's encrypted environment variables, never in the repo.
+- **Login** (see above): hashed password, signed `HttpOnly` session cookie, brute-force lockout, checked in every action. API tokens can't be hashed (Pulse needs to send them), so keep them in the host's encrypted environment variables, never in the repo.
 
 ## Project layout
 

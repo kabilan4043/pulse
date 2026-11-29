@@ -4,6 +4,7 @@ import { updateTag } from "next/cache";
 import { getHostingerToken, getProject } from "@/lib/config";
 import { CACHE_TAG, errorMessage, getJson } from "@/lib/http";
 import { appBase, type RawBuild } from "@/lib/hostinger";
+import { requireAuth } from "@/lib/auth";
 
 export type AppActionResult = { ok: true; message: string } | { ok: false; error: string };
 
@@ -16,6 +17,7 @@ export type AppActionResult = { ok: true; message: string } | { ok: false; error
  */
 export async function hostingerAppAction(n: number, action: "redeploy" | "restart"): Promise<AppActionResult> {
   try {
+    await requireAuth();
     if (!Number.isInteger(n) || (action !== "redeploy" && action !== "restart")) throw new Error("Invalid request");
     const backend = getProject(n)?.backend;
     const token = getHostingerToken();
@@ -75,6 +77,7 @@ export async function hostingerAppAction(n: number, action: "redeploy" | "restar
 
 /** "Refresh now": expire every cached provider response so the re-render fetches fresh data. */
 export async function refreshAll() {
+  await requireAuth();
   updateTag(CACHE_TAG);
 }
 
@@ -88,6 +91,7 @@ export type RedeployResult = { ok: true; inspectorUrl: string | null; url: strin
  */
 export async function redeploy(n: number, deploymentId: string): Promise<RedeployResult> {
   try {
+    await requireAuth();
     if (!Number.isInteger(n) || !/^dpl_[A-Za-z0-9]+$/.test(deploymentId)) throw new Error("Invalid request");
     const cfg = getProject(n)?.vercel;
     if (!cfg) throw new Error("Vercel is not configured for this project");

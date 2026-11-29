@@ -127,13 +127,14 @@ async function GithubRepoRow({ n, name, data }: { n: number; name: string; data:
               </span>
             )}
             {c && <TimeAgo ts={c.date} />}
+            <DownloadZip n={n} repo={g.repo} branch={g.defaultBranch} />
           </span>
         </span>
         <span className="ml-5 truncate text-xs text-zinc-500 dark:text-zinc-400">{c ? c.message : "No commits yet"}</span>
       </summary>
       <div className="px-2 pb-2.5 pt-1.5">
         <div className="mb-2.5 flex items-center justify-between gap-2 text-xs">
-          <RepoLink g={g} n={n} />
+          <RepoLink g={g} n={n} download={false} />
           <FetchMeta result={r} />
         </div>
         <RepoBody g={g} n={n} />
@@ -159,23 +160,23 @@ function DownloadZip({ n, repo, branch }: { n: number; repo: string; branch: str
     <a
       href={downloadHref(n, repo, branch)}
       download
-      title={`Download ${repo} (${branch}) as a ZIP. Uses the token saved for this project, so no GitHub sign-in is needed.`}
-      className="inline-flex shrink-0 items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-medium text-zinc-600 ring-1 ring-inset ring-zinc-200 transition hover:bg-zinc-50 dark:text-zinc-300 dark:ring-zinc-700 dark:hover:bg-zinc-800"
+      title={`Download the latest ${repo} (${branch}) as a ZIP. Uses the token saved for this project, so no GitHub sign-in is needed.`}
+      className="inline-flex shrink-0 items-center gap-1 rounded-md bg-white px-1.5 py-0.5 text-[11px] font-medium text-zinc-700 ring-1 ring-inset ring-zinc-200 transition hover:bg-emerald-50 hover:text-emerald-700 hover:ring-emerald-600/30 dark:bg-zinc-900 dark:text-zinc-200 dark:ring-zinc-700 dark:hover:bg-emerald-500/10 dark:hover:text-emerald-400"
     >
       <DownloadIcon />
-      ZIP
+      Download
     </a>
   );
 }
 
-function RepoLink({ g, n }: { g: GithubData; n: number }) {
+function RepoLink({ g, n, download = true }: { g: GithubData; n: number; download?: boolean }) {
   return (
     <span className="flex min-w-0 items-center gap-2 text-xs">
       <ExtLink href={g.repoUrl} className="truncate font-mono text-zinc-600 dark:text-zinc-400">
         {g.repo}
       </ExtLink>
       <span className="shrink-0 rounded bg-zinc-100 px-1 font-mono text-[11px] text-zinc-500 dark:bg-zinc-800 dark:text-zinc-400">{g.defaultBranch}</span>
-      <DownloadZip n={n} repo={g.repo} branch={g.defaultBranch} />
+      {download && <DownloadZip n={n} repo={g.repo} branch={g.defaultBranch} />}
     </span>
   );
 }

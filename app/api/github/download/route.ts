@@ -1,4 +1,5 @@
 import type { NextRequest } from "next/server";
+import { authConfigured, authRequired, isAuthenticated } from "@/lib/auth";
 import { getProject, MAX_PROJECTS } from "@/lib/config";
 
 /**
@@ -7,11 +8,11 @@ import { getProject, MAX_PROJECTS } from "@/lib/config";
  * Streams a ZIP of a configured repo, fetched server-side with that project's token, so you can
  * grab code without signing in to each GitHub account. The token never reaches the browser.
  *
- * Guards (source code is sensitive, and Pulse has no login yet):
- * - Off when deployed (NODE_ENV=production) unless PULSE_ALLOW_DOWNLOADS=true — set that only
- *   once a login protects the site.
- * - Locally, only answers requests addressed to localhost/127.0.0.1 (blocks DNS-rebinding tricks
- *   and other devices on the network).
+ * Guards (source code is sensitive):
+ * - With a password set, and always when deployed: requires a signed-in session (checked here,
+ *   not just in proxy.ts). Deployed without a password, Pulse stays locked.
+ * - Locally without a password: only answers requests addressed to localhost/127.0.0.1 (blocks
+ *   DNS-rebinding tricks and other devices on the network).
  * - Only same-origin or typed-in requests (Sec-Fetch-Site), so another website can't trigger it.
  * - Only repos listed in .env.local for that project; the ref is validated.
  */
@@ -25,14 +26,14 @@ function deny(status: number, message: string) {
 }
 
 export async function GET(request: NextRequest) {
-  const production = process.env.NODE_ENV === "production";
-  if (production && process.env.PULSE_ALLOW_DOWNLOADS !== "true") {
-    return deny(403, "Repo downloads are turned off on a deployed Pulse until a login is added.");
-  }
-
-  const host = (request.headers.get("host") ?? "").toLowerCase().replace(/:\d+$/, "");
-  if (!production && !LOCAL_HOSTS.has(host)) {
-    return deny(403, "Repo downloads only work when Pulse is opened on this computer (http://localhost:3000).");
+  if (authRequired()) {
+    // Password set (or deployed): only a signed-in session may download.
+    if (!authConfigured()) return deny(503, "Pulse is locked: no password configured.");
+    if (!(await isAuthenticated())) return deny(401, "Not signed in. Log in to Pulse first.");
+  } else {
+    // Local without a password: only requests addressed to this computer.
+    const host = (request.headers.get("host") ?? "").toLowerCase().replace(/:\d+$/, "");
+    if (!LOCAL_HOSTS.has(host)) return deny(403, "Repo downloads only work when Pulse is opened on this computer (http://localhost).");
   }
 
   const fetchSite = request.headers.get("sec-fetch-site");
